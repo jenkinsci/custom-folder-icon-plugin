@@ -6,6 +6,8 @@ import com.cloudbees.hudson.plugins.folder.FolderIconDescriptor;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.Item;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import hudson.util.FormValidation;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -117,23 +119,29 @@ public class UrlFolderIcon extends FolderIcon {
 
         @Override
         public void apply(CspBuilder cspBuilder) {
-            Jenkins.get().allItems(AbstractFolder.class).forEach(folder -> {
-                FolderIcon icon = folder.getIcon();
-                if (icon instanceof UrlFolderIcon urlFolderIcon) {
-                    String url = urlFolderIcon.getUrl();
-                    if (url != null && !url.isBlank()) {
-                        try {
-                            URI uri = new URI(url);
-                            if (uri.isAbsolute()) {
-                                cspBuilder.add(Directive.IMG_SRC, uri.toASCIIString());
+            // CSP is a global response policy, not a user-specific one. Scan all
+            // configured folders as SYSTEM so this does not repeatedly evaluate
+            // per-folder matrix permissions for the requesting user.
+            try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
+                Jenkins.get().allItems(AbstractFolder.class).forEach(folder -> {
+                    FolderIcon icon = folder.getIcon();
+                    if (icon instanceof UrlFolderIcon urlFolderIcon) {
+                        String url = urlFolderIcon.getUrl();
+                        if (url != null && !url.isBlank()) {
+                            try {
+                                URI uri = new URI(url);
+                                if (uri.isAbsolute()) {
+                                    cspBuilder.add(Directive.IMG_SRC, uri.toASCIIString());
+                                }
+                                // Scheme-relative URLs are not supported by this plugin, so no need to handle them
+                                // here.
+                            } catch (URISyntaxException e) {
+                                LOGGER.log(Level.FINE, "Invalid URL: " + url, e);
                             }
-                            // Scheme-relative URLs are not supported by this plugin, so no need to handle them here.
-                        } catch (URISyntaxException e) {
-                            LOGGER.log(Level.FINE, "Invalid URL: " + url, e);
                         }
                     }
-                }
-            });
+                });
+            }
         }
     }
 }
